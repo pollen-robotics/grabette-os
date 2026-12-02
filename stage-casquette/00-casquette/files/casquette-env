@@ -1,0 +1,8 @@
+# Casquette persistent configuration — read by casquette.service
+# (EnvironmentFile=/etc/casquette/env). Every setting of
+# packages/casquette/casquette/config.py can be overridden here as
+# CASQUETTE_<NAME>, e.g.:
+#   CASQUETTE_CAMERA_EXPOSURE_US=8000
+#   CASQUETTE_RELAY_ENABLED=false
+# Defaults need nothing: the IMU is on I2C bus 1, the device id is generated
+# once into ~pollen/.cache/casquette/device_id, the name is the hostname.

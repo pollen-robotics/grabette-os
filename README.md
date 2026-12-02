@@ -1,28 +1,29 @@
 # Grabette OS
 
-This repository builds the custom Raspberry Pi OS images (arm64) for the two devices of the [grabette](https://github.com/pollen-robotics/grabette) project. It is a fork of [pi-gen](https://github.com/RPi-Distro/pi-gen) (`arm64` branch).
+This repository builds the custom Raspberry Pi OS images (arm64) for the three devices of the [grabette](https://github.com/pollen-robotics/grabette) project. It is a fork of [pi-gen](https://github.com/RPi-Distro/pi-gen) (`arm64` branch).
 
 | Image | Device | Bakes in |
 |---|---|---|
 | `grabetteos` | grabette (Pi 4) | apt deps (picamera2, ffmpeg, dbus/gi), uv workspace venv (`--extra rpi --extra ui --extra hf`), i2c3/i2c4 angle-sensor overlays, Gemini 305 SDK (`pyorbbecsdk2`) + udev rules for both depth cameras, HAT speaker overlay + `aic3104-init` mixer service, NTP pinned to a coordinated anycast service (multi-device recording sync), polkit WiFi scan/connect rules, poweroff sudoers, `grabette` + `grabette-bluetooth` services |
 | `gripetteos` | gripette (Pi Zero 2W) | apt deps (picamera2, dbus/gi), uv workspace venv (`--extra rpi`), UART on the PL011 (`dtoverlay=miniuart-bt`, no serial console) for the 1 Mbaud motor bus, web-UI sudoers, `gripette` + `gripette-bluetooth` + `gripette-web` (dashboard on port 8000, with its 3D viewer meshes), bluetoothd without its BLE MIDI plugin, brcmfmac without WPA3 (joins WPA2/WPA3 transition networks) |
+| `casquetteos` | casquette (Pi Zero 2W) — WIP in the monorepo | apt deps (picamera2, ffmpeg, i2c-tools, dbus/gi), uv workspace venv (`--extra rpi`), I2C-1 + `i2c-dev` for the BMI088 IMU, `/etc/casquette/env` for `CASQUETTE_*` overrides, `casquette` (API on port 8001) + `casquette-bluetooth` services, same Zero 2W bluetoothd/brcmfmac fixes as gripette |
 
-Both images share: user `pollen`, the grabette monorepo clone at `/home/pollen/grabette`, crash hardening (persistent capped journal, `fsck.mode=force`), BLE-only Bluetooth, and HAND-from-hostname first-boot setup.
+All images share: user `pollen`, the grabette monorepo clone at `/home/pollen/grabette`, crash hardening (persistent capped journal, `fsck.mode=force`), BLE-only Bluetooth, and HAND-from-hostname first-boot setup (unused by casquette, which has no hand).
 
 ## Flashing a device
 
 Download the matching `image_<date>-<variant>-<version>.zip` from the [latest release](https://github.com/pollen-robotics/grabette-os/releases/latest) and flash it with Raspberry Pi Imager ("Use custom"). The Imager offers no OS customisation for a custom image, and none is needed:
 
 - **Hostname.** On first boot `hostname-suffix` appends the low digits of the Pi serial to the baked name (`grabette-1f9a2b`), so several devices of one variant are distinguishable on a network without anyone naming them. A hostname you set yourself later (any name with a hyphen) is left untouched.
-- **WiFi.** Set it over BLE with the [Bluetooth tool](https://pollen-robotics.github.io/grabette/#wifi) (`grabette-bluetooth` / `gripette-bluetooth` run from first boot).
+- **WiFi.** Set it over BLE with the [Bluetooth tool](https://pollen-robotics.github.io/grabette/#wifi) (`grabette-bluetooth` / `gripette-bluetooth` / `casquette-bluetooth` run from first boot).
 - **SSH** is enabled, user `pollen`, password `root` (change it with `passwd`). Keep that username: the image bakes services and the venv under `/home/pollen`.
-- **Hand.** Both images are a **right hand by default** (`GRABETTE_HAND=right` in `/etc/grabette/env`, `GRIPPER_HAND=right` in `/etc/gripette/env`). For a left device change that line, then `sudo systemctl restart grabette` (grabette) or `sudo systemctl restart gripette gripette-web` (gripette: the dashboard reads the hand at start too).
+- **Hand.** grabetteos and gripetteos are a **right hand by default** (`GRABETTE_HAND=right` in `/etc/grabette/env`, `GRIPPER_HAND=right` in `/etc/gripette/env`). For a left device change that line, then `sudo systemctl restart grabette` (grabette) or `sudo systemctl restart gripette gripette-web` (gripette: the dashboard reads the hand at start too).
 
 Per-device calibration stays a post-assembly step, appended to `/etc/<device>/env` or `~/.grabette/` (the hand script never rewrites those):
 - grabette: `packages/grabette/scripts/calibrate_angles.py` (angle sensors → `~/.grabette/angle_calibration.json`)
 - gripette: the [Bluetooth tool](https://pollen-robotics.github.io/grabette/?device=gripette#calibration)'s calibration step, or `packages/gripette/scripts/calibrate_zero_local.py` (motor offsets → `/etc/gripette/env`)
 
-Quick sanity check on the device: `grabetteos_check` / `gripetteos_check`. Full hardware diagnostic: `scripts/check_hardware.py` in the corresponding package (`make check` for gripette).
+Quick sanity check on the device: `grabetteos_check` / `gripetteos_check` / `casquetteos_check`. Full hardware diagnostic: `scripts/check_hardware.py` in the corresponding package (`make check` for gripette).
 
 ## Building the images
 
@@ -31,18 +32,19 @@ Pick a variant with `-c`:
 ```bash
 GRABETTE_REF=develop ./build-docker.sh -c config.grabette
 GRABETTE_REF=develop ./build-docker.sh -c config.gripette
+GRABETTE_REF=develop ./build-docker.sh -c config.casquette
 # or natively, with qemu-user-static binfmt registered:
 sudo -E GRABETTE_REF=develop ./build.sh -c config.grabette
 ```
 
 The generated image lands in `deploy/`. `GRABETTE_REF` picks the monorepo branch/tag to bake (default `develop`), `OS_VERSION` stamps `VERSION.txt` (default `dev`).
 
-In CI, pushing a tag `vx.x.x` builds **both** images (matrix) and publishes them in one release (any other tag just leaves artifacts in Actions); `workflow_dispatch` accepts a `grabette_ref` input. No secrets needed — the grabette repo is public.
+In CI, pushing a tag `vx.x.x` builds **all three** images (matrix) and publishes them in one release (any other tag just leaves artifacts in Actions); `workflow_dispatch` accepts a `grabette_ref` input. No secrets needed — the grabette repo is public.
 
 In summary, the layout relative to stock pi-gen:
-- `config`: shared configuration (user `pollen`, SSH on); `config.grabette` / `config.gripette`: per-variant `IMG_NAME`, `TARGET_HOSTNAME`, `STAGE_LIST`
-- `common/`: shared between variants — monorepo clone, hardened `cmdline.txt` (no serial console, `fsck.mode=force`), journald drop-in, `hand-from-hostname`, `hostname-suffix`
-- `stage-grabette/`, `stage-gripette/`: device stages (packages, boot `config.txt`, services, venv build); each carries `EXPORT_IMAGE`, so only the selected variant's image is exported
+- `config`: shared configuration (user `pollen`, SSH on); `config.grabette` / `config.gripette` / `config.casquette`: per-variant `IMG_NAME`, `TARGET_HOSTNAME`, `STAGE_LIST`
+- `common/`: shared between variants — monorepo clone, hardened `cmdline.txt` (no serial console, `fsck.mode=force`), journald drop-in, `hand-from-hostname`, `hostname-suffix`; `zero2w-setup.sh` for the Pi Zero 2W fixes (gripette, casquette)
+- `stage-grabette/`, `stage-gripette/`, `stage-casquette/`: device stages (packages, boot `config.txt`, services, venv build); each carries `EXPORT_IMAGE`, so only the selected variant's image is exported
 
 Everything else is stock pi-gen; the kernel tracks whatever the Raspberry Pi archive ships. Two deliberate exceptions: `depends` requires `qemu-user-static` (what the CI apt step installs) instead of upstream's `qemu-user-binfmt`, and `.gitignore` un-ignores `config` and the `SKIP` files so this repo can commit them.
 

@@ -1,6 +1,6 @@
 # Grabette OS (agent notes)
 
-pi-gen fork building the **two** flashable Raspberry Pi OS images of the Grabette
+pi-gen fork building the **three** flashable Raspberry Pi OS images of the Grabette
 project. Replaces the manual `make install-rpi` / `make install-systemd` bring-up
 documented in `packages/{grabette,gripette}/README.md` of the monorepo.
 
@@ -10,13 +10,14 @@ Keep this file up to date.
 |---|---|---|---|
 | `config.grabette` | grabette, Pi 4 | `grabetteos` (~1.6 GB) | `grabette`, `grabette-bluetooth` |
 | `config.gripette` | gripette, Pi Zero 2W | `gripetteos` (~1.3 GB) | `gripette`, `gripette-bluetooth`, `gripette-web` (dashboard, port 8000) |
+| `config.casquette` | casquette, Pi Zero 2W | `casquetteos` (~1.4 GB) | `casquette` (API, port 8001), `casquette-bluetooth` |
 
 ## Build & test
 
 No credentials needed — `pollen-robotics/grabette` is public.
 
 ```bash
-GRABETTE_REF=develop ./build-docker.sh -c config.gripette   # or config.grabette
+GRABETTE_REF=develop ./build-docker.sh -c config.gripette   # or config.grabette / config.casquette
 sudo -E GRABETTE_REF=develop ./build.sh -c config.grabette  # native, needs qemu binfmt
 ```
 
@@ -39,12 +40,13 @@ docker run --rm --privileged -v $PWD:/v pi-gen \
 ```
 
 Both variants passed all checks as of 2026-08-26; grabette again (with the speaker
-and Gemini 305 checks) on 2026-10-08. **Nothing hardware-dependent is
-covered** — camera, motor bus, OAK-D, I2C encoders, BLE provisioning need a real
-device (`gripetteos_check` / `grabetteos_check` on the device, then the monorepo's
+and Gemini 305 checks) on 2026-10-08; casquette (first build) and gripette (after
+the Zero 2W files moved to `common/`) on 2026-12-02. **Nothing hardware-dependent
+is covered** — camera, motor bus, OAK-D, I2C encoders and IMU, BLE provisioning
+need a real device (`<variant>os_check` on the device, then the monorepo's
 `make check` / `scripts/check_hardware.py`).
 
-## How the two images share one tree
+## How the images share one tree
 
 `config` (shared: user, SSH, WPA country) is sourced first, then the `-c` file
 sets `IMG_NAME`, `TARGET_HOSTNAME` and `STAGE_LIST`, which ends in the device
@@ -52,15 +54,20 @@ stage. Each device stage owns an `EXPORT_IMAGE`, so **only the selected variant
 exports an image** (upstream's `stage2/EXPORT_IMAGE` was deleted).
 
 ```
-common/common-setup.sh          sourced by both stages: monorepo clone, hardened
+common/common-setup.sh          sourced by every stage: monorepo clone, hardened
                                 cmdline, journald, BLE-only, hand script,
                                 hostname-suffix, VERSION.txt
+common/zero2w-setup.sh          sourced by the Pi Zero 2W stages (gripette,
+                                casquette): bluetoothd no-MIDI, brcmfmac no-WPA3
 stage-<variant>/00-<variant>/   00-packages, 00-run.sh (host side), 01-run-chroot.sh
                                 (uv venv + import check + enable), files/
 ```
 
 Shared logic belongs in `common/`; anything a variant does alone belongs in its
-stage. Set `OS_NAME` **before** sourcing `common-setup.sh`.
+stage. casquette is the Zero 2W variant with no hand: no `ExecStartPre` hook,
+and its `/etc/casquette/env` (`EnvironmentFile=-`) only holds optional
+`CASQUETTE_*` overrides — the monorepo's unit reads none, it is an image-only
+addition. The package is still marked WIP in the monorepo. Set `OS_NAME` **before** sourcing `common-setup.sh`.
 
 ## Invariants (breaking these fails silently or on-device, not at build time)
 
@@ -96,8 +103,10 @@ stage. Set `OS_NAME` **before** sourcing `common-setup.sh`.
   the card exists), install-systemd. gripette: install-rpi, enable-uart,
   harden-rpi, ensure-ble-only (incl. the bluetoothd no-MIDI drop-in; its
   WirePlumber half has nothing to act on in Lite), install-systemd, install-web.
-- **gripette hides WPA3 from brcmfmac** (`/etc/modprobe.d/rpi-brcmfmac.conf`,
-  image-only, no Makefile twin). The Zero 2W cannot finish SAE, so WPA2/WPA3
+  casquette: install-rpi, enable-i2c (`i2c-dev.conf`), ensure-ble-only,
+  install-systemd.
+- **The Zero 2W images hide WPA3 from brcmfmac** (`/etc/modprobe.d/rpi-brcmfmac.conf`,
+  image-only, no Makefile twin; gripette and casquette via `common/zero2w-setup.sh`). The Zero 2W cannot finish SAE, so WPA2/WPA3
   transition networks time out ([raspberrypi/linux#7634](https://github.com/raspberrypi/linux/issues/7634)).
   The mask is kernel-specific: `verify-image.sh` fails if the kernel leaves 6.18.
 - **Hostnames carry a per-device suffix.** `hostname-suffix` appends the low

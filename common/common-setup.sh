@@ -1,4 +1,4 @@
-# Shared host-side setup for both device stages (gripette, grabette).
+# Shared host-side setup for every device stage (gripette, grabette, casquette).
 # Sourced by each stage's 00-run.sh — NOT executable on its own.
 # Does everything identical across variants: monorepo clone, crash hardening
 # (persistent journal + fsck.mode=force cmdline), hand-from-hostname script,

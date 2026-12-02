@@ -1,0 +1,10 @@
+python3-picamera2
+python3-libcamera
+libcap-dev
+python3-dev
+python3-dbus
+python3-gi
+ffmpeg
+i2c-tools
+git
+git-lfs

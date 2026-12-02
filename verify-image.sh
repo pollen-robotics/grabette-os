@@ -1,8 +1,8 @@
 #!/bin/bash
-# Verify a built GrabetteOS/GripetteOS image without flashing it.
+# Verify a built GrabetteOS/GripetteOS/CasquetteOS image without flashing it.
 # Runs inside a privileged container: bash /v/verify-image.sh <zip-in-deploy> <variant>
 set -u
-ZIP="$1"; VARIANT="$2"   # gripette | grabette
+ZIP="$1"; VARIANT="$2"   # gripette | grabette | casquette
 FAIL=0
 ck() { # ck "label" <command...>
     local label="$1"; shift
@@ -48,6 +48,15 @@ ck "pollen user exists"                  grep -q '^pollen:' $R/etc/passwd
 ck "pollen in dialout+netdev+video"      bash -c "grep -E '^(dialout|netdev|video):' $R/etc/group | grep -vc pollen | grep -qx 0"
 ck "ssh enabled"                         test -L $R/etc/systemd/system/multi-user.target.wants/ssh.service -o -L $R/etc/systemd/system/sshd.service
 
+if [ "$VARIANT" != grabette ]; then
+    echo "=== Pi Zero 2W checks ==="
+    ck "bluetoothd no-MIDI drop-in"      grep -q -- '--noplugin=midi' $R/etc/systemd/system/bluetooth.service.d/no-midi.conf
+    ck "bluetoothd at drop-in path"      test -x $R/usr/libexec/bluetooth/bluetoothd
+    ck "brcmfmac WPA3 mask"              grep -qx 'options brcmfmac roamoff=1 feature_disable=0x2282000' $R/etc/modprobe.d/rpi-brcmfmac.conf
+    # The mask's bit 25 is SAE_EXT on 6.18 only: a new kernel series must re-check it.
+    ck "brcmfmac mask matches kernel 6.18" bash -c "ls -d $R/lib/modules/6.18.*+rpt-rpi-* >/dev/null && ! ls -d $R/lib/modules/* | grep -qv '/6\.18\.'"
+fi
+
 echo "=== $VARIANT checks ==="
 if [ "$VARIANT" = gripette ]; then
     ck "config.txt: miniuart-bt"         grep -q '^\s*dtoverlay=miniuart-bt' $B/config.txt
@@ -59,16 +68,26 @@ if [ "$VARIANT" = gripette ]; then
     ck "gripette-bluetooth enabled"      test -L $R/etc/systemd/system/multi-user.target.wants/gripette-bluetooth.service
     ck "gripette-web enabled"            test -L $R/etc/systemd/system/multi-user.target.wants/gripette-web.service
     ck "gripette-web Nice=10"            grep -qx Nice=10 $R/etc/systemd/system/gripette-web.service
-    ck "bluetoothd no-MIDI drop-in"      grep -q -- '--noplugin=midi' $R/etc/systemd/system/bluetooth.service.d/no-midi.conf
-    ck "bluetoothd at drop-in path"      test -x $R/usr/libexec/bluetooth/bluetoothd
-    ck "brcmfmac WPA3 mask"              grep -qx 'options brcmfmac roamoff=1 feature_disable=0x2282000' $R/etc/modprobe.d/rpi-brcmfmac.conf
-    # The mask's bit 25 is SAE_EXT on 6.18 only: a new kernel series must re-check it.
-    ck "brcmfmac mask matches kernel 6.18" bash -c "ls -d $R/lib/modules/6.18.*+rpt-rpi-* >/dev/null && ! ls -d $R/lib/modules/* | grep -qv '/6\.18\.'"
     ck "web sudoers 0440"                bash -c "stat -c%a $R/etc/sudoers.d/gripette-web | grep -qx 440"
     ck "check script"                    test -x $R/usr/local/bin/gripetteos_check
     ck "gripette pkg in venv"            ls -d $R/home/pollen/grabette/.venv/lib/python*/site-packages/gripette*
     ck "viewer meshes present"           test -f $R/home/pollen/grabette/packages/gripette/urdf/gripette_right_viewer/robot.urdf
     ckno "viewer meshes not LFS pointers" grep -rlq 'git-lfs.github.com/spec' $R/home/pollen/grabette/packages/gripette/urdf/gripette_left_viewer $R/home/pollen/grabette/packages/gripette/urdf/gripette_right_viewer
+elif [ "$VARIANT" = casquette ]; then
+    ck "config.txt: i2c_arm on"          grep -q '^dtparam=i2c_arm=on' $B/config.txt
+    ck "config.txt: camera auto-detect"  grep -q '^camera_auto_detect=1' $B/config.txt
+    ck "i2c-dev loaded at boot"          grep -qx 'i2c-dev' $R/etc/modules-load.d/i2c-dev.conf
+    ck "pollen in i2c group"             bash -c "grep '^i2c:' $R/etc/group | grep -q pollen"
+    ck "env file present"                test -f $R/etc/casquette/env
+    ck "casquette.service baked"         grep -q 'User=pollen' $R/etc/systemd/system/casquette.service
+    ck "casquette.service env file"      grep -qx 'EnvironmentFile=-/etc/casquette/env' $R/etc/systemd/system/casquette.service
+    ck "casquette enabled"               test -L $R/etc/systemd/system/multi-user.target.wants/casquette.service
+    ck "casquette-bluetooth enabled"     test -L $R/etc/systemd/system/multi-user.target.wants/casquette-bluetooth.service
+    ck "check script"                    test -x $R/usr/local/bin/casquetteos_check
+    ck "casquette pkg in venv"           ls -d $R/home/pollen/grabette/.venv/lib/python*/site-packages/casquette*
+    # Installed only: importing it runs blinka's board detection, which fails off-device.
+    ck "adafruit_extended_bus in venv"   ls $R/home/pollen/grabette/.venv/lib/python*/site-packages/adafruit_extended_bus.py
+    ckno "numpy not shadowed in venv"    ls -d $R/home/pollen/grabette/.venv/lib/python*/site-packages/numpy
 else
     ck "config.txt: i2c3 overlay"        grep -q 'dtoverlay=i2c3,pins_4_5' $B/config.txt
     ck "config.txt: i2c4 overlay"        grep -q 'dtoverlay=i2c4,pins_8_9' $B/config.txt
@@ -102,9 +121,15 @@ mount -t tmpfs tmpfs "$R/tmp" || echo "warn: no tmpfs on /tmp"
 
 echo "=== runtime checks (qemu chroot, read-only) ==="
 PY=/home/pollen/grabette/.venv/bin/python
-if [ "$VARIANT" = gripette ]; then MODS="gripette, gripette.bluetooth, gripette.webui, dbus, gi"; else MODS="grabette, grabette.bluetooth, pyorbbecsdk, dbus, gi"; fi
+case "$VARIANT" in
+    gripette)  MODS="gripette, gripette.bluetooth, gripette.webui, dbus, gi" ;;
+    casquette) MODS="casquette.app.main, casquette.bluetooth.bluetooth_service, casquette.backend.rpi, picamera2, cv2, dbus, gi" ;;
+    *)         MODS="grabette, grabette.bluetooth, pyorbbecsdk, dbus, gi" ;;
+esac
+# CASQUETTE_DEVICE_ID: casquette's config otherwise persists a generated id
+# under ~/.cache at import time, which the read-only rootfs refuses.
 ck "service entry modules import" \
-    chroot $R env PYTHONDONTWRITEBYTECODE=1 $PY -c "import ${MODS}"
+    chroot $R env PYTHONDONTWRITEBYTECODE=1 CASQUETTE_DEVICE_ID=verify $PY -c "import ${MODS}"
 ck "on-device scripts parse on image python" \
     chroot $R env PYTHONDONTWRITEBYTECODE=1 $PY -c "import ast,glob; [ast.parse(open(f).read(),f) for f in glob.glob('/home/pollen/grabette/packages/${VARIANT}/scripts/*.py')]"
 # The effective value, not our file: a later drop-in (raspberrypi-sys-mods'
@@ -114,8 +139,12 @@ ck "journald effective Storage=persistent" \
 ck "systemd-analyze verify units" \
     chroot $R systemd-analyze verify /etc/systemd/system/${VARIANT}.service /etc/systemd/system/${VARIANT}-bluetooth.service
 if [ "$VARIANT" = gripette ]; then
-    ck "gripette-web + bluetoothd drop-in verify" \
-        chroot $R systemd-analyze verify /etc/systemd/system/gripette-web.service bluetooth.service
+    ck "gripette-web verify" \
+        chroot $R systemd-analyze verify /etc/systemd/system/gripette-web.service
+fi
+if [ "$VARIANT" != grabette ]; then
+    ck "bluetoothd drop-in verify" \
+        chroot $R systemd-analyze verify bluetooth.service
 fi
 if [ "$VARIANT" = grabette ]; then
     ck "aic3104-init unit + script" \
@@ -123,6 +152,9 @@ if [ "$VARIANT" = grabette ]; then
 fi
 
 echo "=== hand-from-hostname behavior (via qemu chroot) ==="
+if [ "$VARIANT" = casquette ]; then
+    echo "SKIP: casquette has no hand"
+else
 # binfmt_misc with the F flag lets us chroot into the aarch64 rootfs.
 # The rootfs is mounted ro — put tmpfs over /tmp and /etc/<variant> so the
 # script can write without touching the image.
@@ -139,6 +171,7 @@ if mount -t tmpfs tmpfs "$R/etc/${VARIANT}"; then
     umount "$R/etc/${VARIANT}"
 else
     echo "SKIP: tmpfs overlay for hand test"
+fi
 fi
 
 umount "$R/tmp" 2>/dev/null
