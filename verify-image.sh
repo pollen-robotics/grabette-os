@@ -73,6 +73,7 @@ if [ "$VARIANT" = gripette ]; then
     # The mask's bit 25 is SAE_EXT on 6.18 only: a new kernel series must re-check it.
     ck "brcmfmac mask matches kernel 6.18" bash -c "ls -d $R/lib/modules/6.18.*+rpt-rpi-* >/dev/null && ! ls -d $R/lib/modules/* | grep -qv '/6\.18\.'"
     ck "web sudoers 0440"                bash -c "stat -c%a $R/etc/sudoers.d/gripette-web | grep -qx 440"
+    ck "web sudoers grants mode switch"  grep -q '/usr/local/bin/gripette-mode webcam' $R/etc/sudoers.d/gripette-web
     ck "check script"                    test -x $R/usr/local/bin/gripetteos_check
     ck "gripette pkg in venv"            ls -d $R/home/pollen/grabette/.venv/lib/python*/site-packages/gripette*
     ck "viewer meshes present"           test -f $R/home/pollen/grabette/packages/gripette/urdf/gripette_right_viewer/robot.urdf
