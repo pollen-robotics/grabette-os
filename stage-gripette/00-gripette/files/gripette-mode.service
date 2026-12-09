@@ -1,0 +1,13 @@
+# Starts the persisted gripette mode at boot (GRIPETTE_MODE in /etc/gripette/env):
+# gripette.service (server, default) or gripette-webcam.target (USB webcam).
+# Enabled INSTEAD of gripette.service, so only one of the two modes ever starts.
+[Unit]
+Description=Gripette - start the persisted mode (server or webcam)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gripette-mode apply
+
+[Install]
+WantedBy=multi-user.target

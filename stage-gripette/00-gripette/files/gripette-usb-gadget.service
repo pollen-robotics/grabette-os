@@ -1,0 +1,13 @@
+# Webcam mode: binds the UVC + CDC-ACM composite gadget (see gripette-usb-gadget).
+# Stopping it unbinds the gadget, the PC sees the device unplugged.
+[Unit]
+Description=Gripette - USB composite gadget (UVC webcam + motor serial)
+PartOf=gripette-webcam.target
+Conflicts=gripette.service
+After=gripette.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/gripette-usb-gadget up
+ExecStop=/usr/local/bin/gripette-usb-gadget down

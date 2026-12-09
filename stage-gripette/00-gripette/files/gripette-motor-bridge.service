@@ -1,0 +1,21 @@
+# Webcam mode: transparent byte bridge between the gadget's CDC-ACM port
+# (/dev/ttyGS0, /dev/ttyACM* on the PC) and the motor bus UART (PL011,
+# 1 Mbaud). The PC drives the STS3215 servos directly (rustypot, Feetech SDK,
+# LeRobot...) as with a plain USB-serial adapter; the baudrate it sets on its
+# side is ignored, the UART side is fixed here. Raw bytes only: no position
+# limits, no calibration offsets, those are the PC's business in this mode.
+# Half-duplex direction is handled by the board's buffers (TX enables the
+# driver), and the Pi never sees its own echo.
+[Unit]
+Description=Gripette - motor bus bridge (USB serial <-> UART)
+PartOf=gripette-webcam.target
+Requires=gripette-usb-gadget.service
+After=gripette-usb-gadget.service gripette.service
+Conflicts=gripette.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat -d /dev/ttyGS0,rawer /dev/serial0,rawer,b1000000
+# socat exits when the PC closes or the cable goes; come straight back.
+Restart=always
+RestartSec=1

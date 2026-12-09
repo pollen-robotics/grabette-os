@@ -14,6 +14,14 @@ echo "Installing gripette systemd units..."
 install -m 0644 files/gripette.service files/gripette-bluetooth.service \
     files/gripette-web.service "${ROOTFS_DIR}/etc/systemd/system/"
 
+echo "Installing the server/webcam mode switch and the webcam-mode units..."
+install -m 0755 files/gripette-mode files/gripette-usb-gadget "${ROOTFS_DIR}/usr/local/bin/"
+install -m 0644 files/gripette-mode.service files/gripette-webcam.target \
+    files/gripette-usb-gadget.service files/gripette-uvc.service \
+    files/gripette-motor-bridge.service "${ROOTFS_DIR}/etc/systemd/system/"
+# Applied to uvc-gadget by 01-run-chroot.sh (the chroot can't see files/).
+install -m 0644 files/uvc-gadget-gripette.patch "${ROOTFS_DIR}/tmp/"
+
 echo "Disabling bluetoothd's BLE MIDI plugin (ensure-ble-only equivalent)..."
 install -d -m 0755 "${ROOTFS_DIR}/etc/systemd/system/bluetooth.service.d"
 install -m 0644 files/bluetooth-no-midi.conf \

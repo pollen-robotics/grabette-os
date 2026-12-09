@@ -1,0 +1,69 @@
+#!/bin/sh
+# gripette-mode [server|webcam|apply]
+#
+# The gripette runs in one of two mutually exclusive modes; both need the
+# camera (one libcamera owner) and the motor UART (one owner):
+#   server  gripette.service: gRPC motor + camera server over Wi-Fi (default)
+#   webcam  gripette-webcam.target: USB composite gadget, the PC sees a UVC
+#           webcam + a serial port bridged to the motor bus
+# The two are exclusive through systemd Conflicts=, so starting one stops the
+# other. Bluetooth and the web dashboard run in both modes.
+#
+#   gripette-mode           print the persisted mode
+#   gripette-mode server    persist the mode, switch to it now
+#   gripette-mode webcam    (same)
+#   gripette-mode apply     start the persisted mode (gripette-mode.service, at boot)
+#
+# The mode lives in /etc/gripette/env as GRIPETTE_MODE=. A missing or unknown
+# value means server, the historical behaviour.
+# ROOT relocates /etc for the host-side tests (tests/test-gripette-mode.sh).
+set -eu
+ENV_FILE="${ROOT:-}/etc/gripette/env"
+
+persisted() {
+    m="$(sed -n 's/^GRIPETTE_MODE=//p' "$ENV_FILE" 2>/dev/null | tail -n 1)"
+    case "$m" in
+        server|webcam) echo "$m" ;;
+        "") echo server ;;
+        *) echo "gripette-mode: unknown GRIPETTE_MODE='$m' in $ENV_FILE, using server" >&2
+           echo server ;;
+    esac
+}
+
+unit_for() {
+    case "$1" in
+        server) echo gripette.service ;;
+        webcam) echo gripette-webcam.target ;;
+    esac
+}
+
+persist() {
+    if grep -q '^GRIPETTE_MODE=' "$ENV_FILE" 2>/dev/null; then
+        sed -i "s/^GRIPETTE_MODE=.*/GRIPETTE_MODE=$1/" "$ENV_FILE"
+    else
+        # A last line without its newline would swallow the appended one.
+        [ -s "$ENV_FILE" ] && [ -n "$(tail -c 1 "$ENV_FILE")" ] && echo >> "$ENV_FILE"
+        echo "GRIPETTE_MODE=$1" >> "$ENV_FILE"
+    fi
+}
+
+case "${1-}" in
+    "")
+        persisted
+        ;;
+    server|webcam)
+        persist "$1"
+        # Blocking start, so a failure shows up in the caller's terminal.
+        systemctl start "$(unit_for "$1")"
+        echo "gripette mode: $1"
+        ;;
+    apply)
+        # --no-block: called from a boot-time oneshot, must not wait on a
+        # unit ordered after itself.
+        systemctl start --no-block "$(unit_for "$(persisted)")"
+        ;;
+    *)
+        echo "usage: $0 [server|webcam|apply]" >&2
+        exit 2
+        ;;
+esac

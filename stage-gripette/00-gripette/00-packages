@@ -6,3 +6,10 @@ python3-dbus
 python3-gi
 git
 git-lfs
+socat
+build-essential
+meson
+ninja-build
+pkg-config
+libcamera-dev
+libjpeg-dev

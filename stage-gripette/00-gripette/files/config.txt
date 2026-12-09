@@ -53,3 +53,6 @@ dtoverlay=dwc2,dr_mode=host
 
 [all]
 enable_uart=1
+# USB device (gadget) mode for the webcam mode (gripette-mode webcam): the
+# Pi's USB is wired to the board's hub as a downstream device, never a host.
+dtoverlay=dwc2,dr_mode=peripheral

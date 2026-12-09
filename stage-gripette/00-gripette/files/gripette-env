@@ -5,6 +5,9 @@
 # mirror its motor signs and show the wrong model). With the line present,
 # hand-from-hostname leaves it alone.
 GRIPPER_HAND=right
+# server: gRPC motor+camera server over Wi-Fi. webcam: USB webcam + motor
+# serial bridge on the bulkhead USB. Switch with `sudo gripette-mode webcam`.
+GRIPETTE_MODE=server
 # GRIPPER_MOTOR*_OFFSET / _SIGN are appended per device by
 # packages/gripette/scripts/calibrate_zero_local.py.
 GRIPPER_CAMERA_MODE=video

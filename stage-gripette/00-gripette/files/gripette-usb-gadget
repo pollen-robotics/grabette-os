@@ -1,0 +1,120 @@
+#!/bin/sh
+# gripette-usb-gadget up|down
+#
+# USB composite gadget for the gripette's webcam mode: once bound, the
+# PC on the other end of the bulkhead USB sees
+#   - a UVC webcam, MJPEG 648x486 @ 30/15 fps, fed by uvc-gadget
+#     (gripette-uvc.service) from the CSI camera through libcamera. Same
+#     image as the network server (gripette.service): full-sensor 1296x972
+#     binned mode scaled to half, JPEG quality 70. MJPEG only, so both modes
+#     hand the PC the same JPEG pipeline (an uncompressed format would leave
+#     colour conversion to the host);
+#   - a CDC-ACM serial port (/dev/ttyACM*), bridged to the motor bus by
+#     gripette-motor-bridge.service.
+#
+# The Pi's USB D+/D- reach the board's FE1.1S hub (downstream port 1)
+# through the pogo pins, so the Pi is a plain USB device behind the hub;
+# dwc2 must be in peripheral mode (config.txt: dtoverlay=dwc2,dr_mode=peripheral).
+#
+#   up    build the gadget in configfs (first call only) and bind it to the UDC
+#   down  unbind it from the UDC (the PC sees it unplugged); the configfs tree
+#         stays, so the next 'up' is a bare rebind
+#
+# Run as root (configfs). Called by gripette-usb-gadget.service.
+set -eu
+
+G=/sys/kernel/config/usb_gadget/gripette
+# Half the 1296x972 calibration resolution, as GRIPPER_CAMERA_RESOLUTION_W/H.
+W=648
+H=486
+# Frame intervals are in 100 ns units: 333333 = 30 fps, 666666 = 15 fps.
+
+# frame <format dir> <bytes per frame> <intervals>: one W x H frame descriptor.
+frame() {
+    d="$1/${W}x${H}"
+    mkdir -p "$d"
+    echo "$W" > "$d/wWidth"
+    echo "$H" > "$d/wHeight"
+    echo "$2" > "$d/dwMaxVideoFrameBufferSize"
+    # shellcheck disable=SC2086  # split on purpose: one interval per line
+    printf '%s\n' $3 > "$d/dwFrameInterval"
+}
+
+# link <absolute target> <link path>: configfs resolves a symlink target from
+# the caller's cwd, not from the link's directory, so targets are absolute.
+# Skips an existing link, so create() can resume after a partial failure.
+link() {
+    [ -L "$2" ] || ln -s "$1" "$2"
+}
+
+create() {
+    modprobe libcomposite
+    mkdir -p "$G"
+    cd "$G"
+
+    # Linux Foundation "Multifunction Composite Gadget" ids.
+    echo 0x1d6b > idVendor
+    echo 0x0104 > idProduct
+    echo 0x0100 > bcdDevice
+    echo 0x0200 > bcdUSB
+    # Miscellaneous class + IAD: Windows needs it to bind UVC and ACM of one
+    # composite device to their own drivers (Linux/macOS don't care).
+    echo 0xEF > bDeviceClass
+    echo 0x02 > bDeviceSubClass
+    echo 0x01 > bDeviceProtocol
+
+    mkdir -p strings/0x409
+    # Pi serial (NUL-terminated devicetree string) -> stable /dev/serial/by-id name.
+    tr -d '\0' < /sys/firmware/devicetree/base/serial-number > strings/0x409/serialnumber
+    echo "Pollen Robotics" > strings/0x409/manufacturer
+    echo "Gripette" > strings/0x409/product
+
+    mkdir -p configs/c.1/strings/0x409
+    echo "UVC + motor serial" > configs/c.1/strings/0x409/configuration
+    # Self-powered (the board's DC-DC feeds the Pi), draws nothing from VBUS.
+    echo 0xC0 > configs/c.1/bmAttributes
+    echo 0 > configs/c.1/MaxPower
+
+    # --- UVC function ---
+    U=functions/uvc.0
+    mkdir -p "$U"
+    frame "$U/streaming/mjpeg/m" $((W * H * 2)) "333333 666666"
+    mkdir -p "$U/streaming/header/h"
+    link "$G/$U/streaming/mjpeg/m" "$U/streaming/header/h/m"
+    for s in fs hs ss; do link "$G/$U/streaming/header/h" "$U/streaming/class/$s/h"; done
+    mkdir -p "$U/control/header/h"
+    for s in fs ss; do link "$G/$U/control/header/h" "$U/control/class/$s/h"; done
+    # 2048 B per microframe (2 high-bandwidth isochronous transactions), the
+    # value Raspberry Pi's own Pi Zero webcam tutorial uses on dwc2.
+    echo 2048 > "$U/streaming_maxpacket"
+
+    # --- CDC-ACM function (motor bus bridge, appears as /dev/ttyGS0 here) ---
+    mkdir -p functions/acm.usb0
+
+    link "$G/$U" configs/c.1/uvc.0
+    link "$G/functions/acm.usb0" configs/c.1/acm.usb0
+}
+
+case "${1-}" in
+    up)
+        # The last step of create() is the config's acm link: until it exists,
+        # (re)run create (all its steps tolerate an earlier partial run).
+        [ -L "$G/configs/c.1/acm.usb0" ] || create
+        # Already bound: nothing to do (idempotent across service restarts).
+        [ -n "$(cat "$G/UDC")" ] && exit 0
+        udc="$(ls /sys/class/udc | head -n 1)"
+        if [ -z "$udc" ]; then
+            echo "no UDC: is dtoverlay=dwc2,dr_mode=peripheral in config.txt?" >&2
+            exit 1
+        fi
+        echo "$udc" > "$G/UDC"
+        ;;
+    down)
+        [ -e "$G/UDC" ] && [ -n "$(cat "$G/UDC")" ] && echo "" > "$G/UDC"
+        exit 0
+        ;;
+    *)
+        echo "usage: $0 up|down" >&2
+        exit 2
+        ;;
+esac

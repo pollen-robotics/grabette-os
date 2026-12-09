@@ -55,7 +55,15 @@ if [ "$VARIANT" = gripette ]; then
     ck "env defaults to right hand"      bash -c "grep -q GRIPPER_CAMERA_MODE=video $R/etc/gripette/env && grep -c ^GRIPPER_HAND= $R/etc/gripette/env | grep -qx 1 && grep -qx GRIPPER_HAND=right $R/etc/gripette/env"
     ck "gripette.service baked"          grep -q 'User=pollen' $R/etc/systemd/system/gripette.service
     ck "gripette.service hand ExecStartPre" grep -q 'ExecStartPre=+/usr/local/bin/hand-from-hostname /etc/gripette/env GRIPPER_HAND' $R/etc/systemd/system/gripette.service
-    ck "gripette enabled"                test -L $R/etc/systemd/system/multi-user.target.wants/gripette.service
+    # gripette-mode starts gripette.service or the webcam target; enabling
+    # gripette.service too would race both modes for the camera at boot.
+    ck "gripette-mode enabled"           test -L $R/etc/systemd/system/multi-user.target.wants/gripette-mode.service
+    ckno "gripette not enabled directly" test -e $R/etc/systemd/system/multi-user.target.wants/gripette.service
+    ck "env defaults to server mode"     grep -qx GRIPETTE_MODE=server $R/etc/gripette/env
+    ck "config.txt: dwc2 peripheral"     grep -q '^dtoverlay=dwc2,dr_mode=peripheral' $B/config.txt
+    ck "mode + gadget scripts +x"        test -x $R/usr/local/bin/gripette-mode -a -x $R/usr/local/bin/gripette-usb-gadget
+    ck "uvc-gadget installed"            test -x $R/usr/local/bin/uvc-gadget
+    ck "socat installed"                 test -x $R/usr/bin/socat
     ck "gripette-bluetooth enabled"      test -L $R/etc/systemd/system/multi-user.target.wants/gripette-bluetooth.service
     ck "gripette-web enabled"            test -L $R/etc/systemd/system/multi-user.target.wants/gripette-web.service
     ck "gripette-web Nice=10"            grep -qx Nice=10 $R/etc/systemd/system/gripette-web.service
@@ -116,6 +124,13 @@ ck "systemd-analyze verify units" \
 if [ "$VARIANT" = gripette ]; then
     ck "gripette-web + bluetoothd drop-in verify" \
         chroot $R systemd-analyze verify /etc/systemd/system/gripette-web.service bluetooth.service
+    ck "webcam-mode units verify" \
+        chroot $R systemd-analyze verify /etc/systemd/system/gripette-mode.service \
+            /etc/systemd/system/gripette-webcam.target /etc/systemd/system/gripette-usb-gadget.service \
+            /etc/systemd/system/gripette-uvc.service /etc/systemd/system/gripette-motor-bridge.service
+    # Links against libcamera + its own lib from /usr/local: a missing ldconfig
+    # or lib would only show at runtime otherwise.
+    ckno "uvc-gadget libs resolve"       chroot $R sh -c "ldd /usr/local/bin/uvc-gadget | grep 'not found'"
 fi
 if [ "$VARIANT" = grabette ]; then
     ck "aic3104-init unit + script" \
