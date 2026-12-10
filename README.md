@@ -5,7 +5,7 @@ This repository builds the custom Raspberry Pi OS images (arm64) for the two dev
 | Image | Device | Bakes in |
 |---|---|---|
 | `grabetteos` | grabette (Pi 4) | apt deps (picamera2, ffmpeg, dbus/gi), uv workspace venv (`--extra rpi --extra ui --extra hf`), i2c3/i2c4 angle-sensor overlays, Gemini 305 SDK (`pyorbbecsdk2`) + udev rules for both depth cameras, HAT speaker overlay + `aic3104-init` mixer service, NTP pinned to a coordinated anycast service (multi-device recording sync), polkit WiFi scan/connect rules, poweroff sudoers, `grabette` + `grabette-bluetooth` services |
-| `gripetteos` | gripette (Pi Zero 2W) | apt deps (picamera2, dbus/gi), uv workspace venv (`--extra rpi`), UART on the PL011 (`dtoverlay=miniuart-bt`, no serial console) for the 1 Mbaud motor bus, web-UI sudoers, `gripette` + `gripette-bluetooth` + `gripette-web` (dashboard on port 8000, with its 3D viewer meshes), bluetoothd without its BLE MIDI plugin, brcmfmac without WPA3 (joins WPA2/WPA3 transition networks) |
+| `gripetteos` | gripette (Pi Zero 2W) | apt deps (picamera2, dbus/gi), uv workspace venv (`--extra rpi`), UART on the PL011 (`dtoverlay=miniuart-bt`, no serial console) for the 1 Mbaud motor bus, web-UI sudoers, `gripette` + `gripette-bluetooth` + `gripette-web` (dashboard on port 8000, with its 3D viewer meshes), server/webcam mode switch (`gripette-mode`; webcam = dwc2 USB gadget with UVC via `uvc-gadget` + CDC-ACM motor-bus bridge via `socat`), bluetoothd without its BLE MIDI plugin, brcmfmac without WPA3 (joins WPA2/WPA3 transition networks) |
 
 Both images share: user `pollen`, the grabette monorepo clone at `/home/pollen/grabette`, crash hardening (persistent capped journal, `fsck.mode=force`), BLE-only Bluetooth, and HAND-from-hostname first-boot setup.
 
@@ -21,6 +21,12 @@ Download the matching `image_<date>-<variant>-<version>.zip` from the [latest re
 Per-device calibration stays a post-assembly step, appended to `/etc/<device>/env` or `~/.grabette/` (the hand script never rewrites those):
 - grabette: `packages/grabette/scripts/calibrate_angles.py` (angle sensors → `~/.grabette/angle_calibration.json`)
 - gripette: the [Bluetooth tool](https://pollen-robotics.github.io/grabette/?device=gripette#calibration)'s calibration step, or `packages/gripette/scripts/calibrate_zero_local.py` (motor offsets → `/etc/gripette/env`)
+
+**Gripette webcam mode.** The gripette has two exclusive modes, persisted as `GRIPETTE_MODE` in `/etc/gripette/env`:
+- `server` (default): `gripette.service`, the gRPC motor + camera server over Wi-Fi.
+- `webcam`: a USB composite gadget on the bulkhead USB. The PC sees a UVC webcam (MJPEG 648×486 at 30/15 fps: the same image as the network server, full-sensor 1296×972 mode scaled to half, JPEG quality 70) and a serial port (`/dev/ttyACM*`, or `/dev/serial/by-id/usb-Pollen_Robotics_Gripette_*`) transparently bridged to the 1 Mbaud STS3215 bus. Drive the servos from the PC as with a plain USB-serial adapter (raw bus, so the PC applies its own limits and offsets).
+
+Switch with `sudo gripette-mode webcam` / `sudo gripette-mode server`; `gripette-mode` alone prints the mode. It takes effect immediately and survives reboots. Bluetooth and the dashboard run in both modes; the dashboard's "restart gripette" button starts the server, which ends webcam mode until the next reboot. This needs the board's USB pogo pins between the Pi and the hub (populated on hub board rev B1, DNP on B2).
 
 Quick sanity check on the device: `grabetteos_check` / `gripetteos_check`. Full hardware diagnostic: `scripts/check_hardware.py` in the corresponding package (`make check` for gripette).
 

@@ -1,3 +1,4 @@
 # Exact command vectors the gripette web UI dispatches — no blanket
 # NOPASSWD, no bare systemctl (that's a root escalation via 'systemctl link').
-pollen ALL=(root) NOPASSWD: /usr/bin/systemctl restart gripette, /usr/bin/systemctl poweroff
+# gripette-mode with its two exact arguments: the dashboard's mode switch.
+pollen ALL=(root) NOPASSWD: /usr/bin/systemctl restart gripette, /usr/bin/systemctl poweroff, /usr/local/bin/gripette-mode server, /usr/local/bin/gripette-mode webcam

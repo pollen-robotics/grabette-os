@@ -27,7 +27,8 @@ is the long pole.
 
 `sh tests/test-hostname-suffix.sh` covers `common/files/hostname-suffix` on the
 host in a second (temp ROOT, fake serial, fake `hostname` on PATH) — no image
-build needed.
+build needed. `sh tests/test-gripette-mode.sh` does the same for
+`stage-gripette/.../gripette-mode` (temp ROOT, fake `systemctl`).
 
 Verify a built image without flashing (loop-mounts it, plus qemu-chroot runtime
 checks — service module imports, script parsing, `systemd-analyze verify`,

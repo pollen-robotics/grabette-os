@@ -1,0 +1,10 @@
+# Gripette webcam mode: the PC on the bulkhead USB sees a UVC webcam and a
+# serial port bridged to the motor bus. Exclusive with gripette.service (both
+# need the camera and the motor UART); switch with `gripette-mode`.
+# Every unit of this mode carries Conflicts=gripette.service itself, so
+# starting gripette.service tears the whole mode down, gadget included.
+[Unit]
+Description=Gripette - USB webcam mode (UVC camera + motor serial bridge)
+Wants=gripette-usb-gadget.service gripette-uvc.service gripette-motor-bridge.service
+Conflicts=gripette.service
+After=gripette.service
