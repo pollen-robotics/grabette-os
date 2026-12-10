@@ -22,8 +22,11 @@ echo "Verifying imports (chroot-safe, touches no hardware)..."
 # Only the package itself: casquette.config persists a random device id in
 # ~/.cache at import, which would bake ONE id into every flashed casquette
 # (the fleet tells devices apart by it).
+# adafruit_extended_bus is only checked as installed: importing it runs
+# Blinka's board detection, which fails off a real Pi (CI runner, chroot).
+# casquette imports it lazily, at IMU connect.
 runuser -u pollen -- /home/pollen/grabette/.venv/bin/python \
-    -c "import picamera2, numpy, adafruit_extended_bus, smbus2, casquette; print('all imports OK')"
+    -c "import importlib.util as u, picamera2, numpy, smbus2, casquette; assert u.find_spec('adafruit_extended_bus'); print('all imports OK')"
 
 echo "Building uvc-gadget (UVC gadget userspace, libcamera source), pinned..."
 # Same build as GripetteOS (see stage-gripette/00-gripette/01-run-chroot.sh)
