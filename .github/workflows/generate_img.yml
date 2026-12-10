@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [gripette, grabette]
+        variant: [gripette, grabette, casquette]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6

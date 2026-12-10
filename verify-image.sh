@@ -2,7 +2,7 @@
 # Verify a built GrabetteOS/GripetteOS image without flashing it.
 # Runs inside a privileged container: bash /v/verify-image.sh <zip-in-deploy> <variant>
 set -u
-ZIP="$1"; VARIANT="$2"   # gripette | grabette
+ZIP="$1"; VARIANT="$2"   # gripette | grabette | casquette
 FAIL=0
 ck() { # ck "label" <command...>
     local label="$1"; shift
@@ -78,6 +78,31 @@ if [ "$VARIANT" = gripette ]; then
     ck "gripette pkg in venv"            ls -d $R/home/pollen/grabette/.venv/lib/python*/site-packages/gripette*
     ck "viewer meshes present"           test -f $R/home/pollen/grabette/packages/gripette/urdf/gripette_right_viewer/robot.urdf
     ckno "viewer meshes not LFS pointers" grep -rlq 'git-lfs.github.com/spec' $R/home/pollen/grabette/packages/gripette/urdf/gripette_left_viewer $R/home/pollen/grabette/packages/gripette/urdf/gripette_right_viewer
+elif [ "$VARIANT" = casquette ]; then
+    ck "config.txt: i2c_arm on"          grep -q '^dtparam=i2c_arm=on' $B/config.txt
+    ck "i2c-dev loaded at boot"          grep -qx 'i2c-dev' $R/etc/modules-load.d/i2c-dev.conf
+    ck "pollen in i2c group"             bash -c "grep -E '^i2c:' $R/etc/group | grep -q pollen"
+    ck "config.txt: dwc2 peripheral"     grep -q '^dtoverlay=dwc2,dr_mode=peripheral' $B/config.txt
+    ck "env file present"                test -f $R/etc/casquette/env
+    ck "casquette.service baked"         grep -q 'User=pollen' $R/etc/systemd/system/casquette.service
+    ck "casquette enabled"               test -L $R/etc/systemd/system/multi-user.target.wants/casquette.service
+    ck "casquette-bluetooth enabled"     test -L $R/etc/systemd/system/multi-user.target.wants/casquette-bluetooth.service
+    # Webcam mode is never persisted: a reboot is the way back to normal mode.
+    ckno "webcam target not enabled"     bash -c "ls $R/etc/systemd/system/*.wants/casquette-webcam.target"
+    ck "mode + gadget scripts +x"        test -x $R/usr/local/bin/casquette-mode -a -x $R/usr/local/bin/casquette-usb-gadget
+    ck "uvc-gadget installed"            test -x $R/usr/local/bin/uvc-gadget
+    ck "bluetoothd no-MIDI drop-in"      grep -q -- '--noplugin=midi' $R/etc/systemd/system/bluetooth.service.d/no-midi.conf
+    ck "brcmfmac WPA3 mask"              grep -qx 'options brcmfmac roamoff=1 feature_disable=0x2282000' $R/etc/modprobe.d/rpi-brcmfmac.conf
+    ck "brcmfmac mask matches kernel 6.18" bash -c "ls -d $R/lib/modules/6.18.*+rpt-rpi-* >/dev/null && ! ls -d $R/lib/modules/* | grep -qv '/6\.18\.'"
+    ck "NTP pinned to cloudflare"        grep -q 'NTP=time.cloudflare.com' $R/etc/systemd/timesyncd.conf.d/casquette.conf
+    ck "polkit wifi scan rule"           grep -q 'wifi.scan' $R/etc/polkit-1/rules.d/10-casquette-wifi-scan.rules
+    ck "polkit wifi connect rule"        grep -q 'network-control' $R/etc/polkit-1/rules.d/10-casquette-wifi-connect.rules
+    ck "sudoers 0440"                    bash -c "stat -c%a $R/etc/sudoers.d/casquette | grep -qx 440"
+    ck "sudoers grants poweroff + webcam" bash -c "grep -q '/usr/bin/systemctl poweroff' $R/etc/sudoers.d/casquette && grep -q '/usr/local/bin/casquette-mode webcam' $R/etc/sudoers.d/casquette"
+    ck "check script"                    test -x $R/usr/local/bin/casquetteos_check
+    ck "casquette pkg in venv"           ls -d $R/home/pollen/grabette/.venv/lib/python*/site-packages/casquette*
+    # The fleet tells casquettes apart by this id: one baked in would be shared.
+    ckno "no device id baked in"         test -e $R/home/pollen/.cache/casquette/device_id -o -e $R/root/.cache/casquette/device_id
 else
     ck "config.txt: i2c3 overlay"        grep -q 'dtoverlay=i2c3,pins_4_5' $B/config.txt
     ck "config.txt: i2c4 overlay"        grep -q 'dtoverlay=i2c4,pins_8_9' $B/config.txt
@@ -111,9 +136,15 @@ mount -t tmpfs tmpfs "$R/tmp" || echo "warn: no tmpfs on /tmp"
 
 echo "=== runtime checks (qemu chroot, read-only) ==="
 PY=/home/pollen/grabette/.venv/bin/python
-if [ "$VARIANT" = gripette ]; then MODS="gripette, gripette.bluetooth, gripette.webui, dbus, gi"; else MODS="grabette, grabette.bluetooth, pyorbbecsdk, dbus, gi"; fi
+case "$VARIANT" in
+    gripette)  MODS="gripette, gripette.bluetooth, gripette.webui, dbus, gi" ;;
+    casquette) MODS="casquette, casquette.bluetooth, casquette.app.main, picamera2, smbus2, dbus, gi" ;;
+    *)         MODS="grabette, grabette.bluetooth, pyorbbecsdk, dbus, gi" ;;
+esac
+# HOME=/tmp (tmpfs): casquette's settings persist a device id under
+# ~/.cache at import, which the read-only image refuses.
 ck "service entry modules import" \
-    chroot $R env PYTHONDONTWRITEBYTECODE=1 $PY -c "import ${MODS}"
+    chroot $R env PYTHONDONTWRITEBYTECODE=1 HOME=/tmp $PY -c "import ${MODS}"
 ck "on-device scripts parse on image python" \
     chroot $R env PYTHONDONTWRITEBYTECODE=1 $PY -c "import ast,glob; [ast.parse(open(f).read(),f) for f in glob.glob('/home/pollen/grabette/packages/${VARIANT}/scripts/*.py')]"
 # The effective value, not our file: a later drop-in (raspberrypi-sys-mods'
@@ -133,6 +164,13 @@ if [ "$VARIANT" = gripette ]; then
     # or lib would only show at runtime otherwise.
     ckno "uvc-gadget libs resolve"       chroot $R sh -c "ldd /usr/local/bin/uvc-gadget | grep 'not found'"
 fi
+if [ "$VARIANT" = casquette ]; then
+    ck "bluetoothd drop-in verify"       chroot $R systemd-analyze verify bluetooth.service
+    ck "webcam-mode units verify" \
+        chroot $R systemd-analyze verify /etc/systemd/system/casquette-webcam.target \
+            /etc/systemd/system/casquette-usb-gadget.service /etc/systemd/system/casquette-uvc.service
+    ckno "uvc-gadget libs resolve"       chroot $R sh -c "ldd /usr/local/bin/uvc-gadget | grep 'not found'"
+fi
 if [ "$VARIANT" = grabette ]; then
     ck "aic3104-init unit + script" \
         chroot $R sh -c "systemd-analyze verify /etc/systemd/system/aic3104-init.service && bash -n /usr/local/bin/aic3104-init.sh"
@@ -143,7 +181,9 @@ echo "=== hand-from-hostname behavior (via qemu chroot) ==="
 # The rootfs is mounted ro — put tmpfs over /tmp and /etc/<variant> so the
 # script can write without touching the image.
 if [ "$VARIANT" = gripette ]; then EF=/etc/gripette/env; VAR=GRIPPER_HAND; else EF=/etc/grabette/env; VAR=GRABETTE_HAND; fi
-if mount -t tmpfs tmpfs "$R/etc/${VARIANT}"; then
+if [ "$VARIANT" = casquette ]; then
+    echo "SKIP: hand-from-hostname (casquette has no hand)"
+elif mount -t tmpfs tmpfs "$R/etc/${VARIANT}"; then
     printf '#!/bin/sh\necho %s-left\n' "$VARIANT" > "$R/tmp/hostname"
     chmod +x "$R/tmp/hostname"
     if chroot $R /bin/sh -c "PATH=/tmp:\$PATH /usr/local/bin/hand-from-hostname $EF $VAR" \
