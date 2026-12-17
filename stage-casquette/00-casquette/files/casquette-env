@@ -1,0 +1,6 @@
+# /etc/casquette/env - per-device config, read by casquette.service.
+# Uncomment and edit, then: sudo systemctl restart casquette
+# (Same seed as grabette:packages/casquette/Makefile install-systemd.)
+#CASQUETTE_RELAY_URL=https://pollen-robotics-grabette-fleet.hf.space
+#CASQUETTE_DEVICE_NAME=casquette-1
+#HF_OAUTH_CLIENT_ID=

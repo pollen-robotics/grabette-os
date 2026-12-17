@@ -1,0 +1,5 @@
+# Exact command vectors the casquette dashboard dispatches — no blanket
+# NOPASSWD, no bare systemctl (that's a root escalation via 'systemctl link').
+# Power off (make install-poweroff) and the switch to USB webcam mode
+# (make install-webcam).
+pollen ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/local/bin/casquette-mode webcam

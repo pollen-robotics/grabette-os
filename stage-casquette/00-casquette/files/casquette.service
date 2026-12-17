@@ -1,0 +1,21 @@
+# CasquetteOS copy of grabette:packages/casquette/systemd/casquette.service,
+# adapted for the baked image: User=pollen, checkout at /home/pollen/grabette.
+# Keep in sync with the source unit when it changes.
+[Unit]
+Description=Casquette - POV camera data collection service
+After=network.target
+
+[Service]
+Type=simple
+User=pollen
+WorkingDirectory=/home/pollen/grabette
+ExecStart=/home/pollen/grabette/.venv/bin/python -m casquette
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+# Optional per-device config (CASQUETTE_RELAY_URL, CASQUETTE_DEVICE_NAME, …).
+# Leading '-': the service boots without it. Same as grabette's /etc/grabette/env.
+EnvironmentFile=-/etc/casquette/env
+
+[Install]
+WantedBy=multi-user.target

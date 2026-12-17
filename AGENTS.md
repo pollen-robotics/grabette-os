@@ -1,8 +1,8 @@
 # Grabette OS (agent notes)
 
-pi-gen fork building the **two** flashable Raspberry Pi OS images of the Grabette
+pi-gen fork building the **three** flashable Raspberry Pi OS images of the Grabette
 project. Replaces the manual `make install-rpi` / `make install-systemd` bring-up
-documented in `packages/{grabette,gripette}/README.md` of the monorepo.
+documented in `packages/{grabette,gripette,casquette}` of the monorepo.
 
 Keep this file up to date.
 
@@ -10,6 +10,7 @@ Keep this file up to date.
 |---|---|---|---|
 | `config.grabette` | grabette, Pi 4 | `grabetteos` (~1.6 GB) | `grabette`, `grabette-bluetooth` |
 | `config.gripette` | gripette, Pi Zero 2W | `gripetteos` (~1.3 GB) | `gripette`, `gripette-bluetooth`, `gripette-web` (dashboard, port 8000) |
+| `config.casquette` | casquette, Pi Zero 2W | `casquetteos` | `casquette` (dashboard, port 8000), `casquette-bluetooth` |
 
 ## Build & test
 
@@ -45,7 +46,7 @@ covered** — camera, motor bus, OAK-D, I2C encoders, BLE provisioning need a re
 device (`gripetteos_check` / `grabetteos_check` on the device, then the monorepo's
 `make check` / `scripts/check_hardware.py`).
 
-## How the two images share one tree
+## How the images share one tree
 
 `config` (shared: user, SSH, WPA country) is sourced first, then the `-c` file
 sets `IMG_NAME`, `TARGET_HOSTNAME` and `STAGE_LIST`, which ends in the device
@@ -53,7 +54,7 @@ stage. Each device stage owns an `EXPORT_IMAGE`, so **only the selected variant
 exports an image** (upstream's `stage2/EXPORT_IMAGE` was deleted).
 
 ```
-common/common-setup.sh          sourced by both stages: monorepo clone, hardened
+common/common-setup.sh          sourced by every stage: monorepo clone, hardened
                                 cmdline, journald, BLE-only, hand script,
                                 hostname-suffix, VERSION.txt
 stage-<variant>/00-<variant>/   00-packages, 00-run.sh (host side), 01-run-chroot.sh
@@ -97,7 +98,16 @@ stage. Set `OS_NAME` **before** sourcing `common-setup.sh`.
   the card exists), install-systemd. gripette: install-rpi, enable-uart,
   harden-rpi, ensure-ble-only (incl. the bluetoothd no-MIDI drop-in; its
   WirePlumber half has nothing to act on in Lite), install-systemd, install-web.
-- **gripette hides WPA3 from brcmfmac** (`/etc/modprobe.d/rpi-brcmfmac.conf`,
+  casquette: install-rpi, enable-i2c, ensure-ble-only (+ no-MIDI drop-in),
+  install-systemd, install-poweroff, install-webcam (uvc-gadget build, units,
+  sudoers, dwc2), plus grabette's NTP and polkit rules (casquette has no
+  install-ntp/install-netdev yet, but records in sync and runs nmcli as pollen).
+  Its webcam files (`casquette-mode`, `casquette-usb-gadget`, the three units,
+  `uvc-gadget-casquette.patch`) are byte copies of the monorepo's: diff them.
+- **casquette: never bake a device id.** Importing `casquette.config` writes a
+  random `~/.cache/casquette/device_id`, the fleet's device identity: the
+  build imports only the bare package; `verify-image.sh` checks none is baked.
+- **gripette and casquette hide WPA3 from brcmfmac** (`/etc/modprobe.d/rpi-brcmfmac.conf`,
   image-only, no Makefile twin). The Zero 2W cannot finish SAE, so WPA2/WPA3
   transition networks time out ([raspberrypi/linux#7634](https://github.com/raspberrypi/linux/issues/7634)).
   The mask is kernel-specific: `verify-image.sh` fails if the kernel leaves 6.18.
